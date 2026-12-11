@@ -47,9 +47,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
 from evidence_based_review.checks import read_check, run_check
+from evidence_based_review.loop import CHECKS
 from evidence_based_review.records import Failure, RecordStore
 from evidence_based_review.scope import (_PHASE, _SPEC_LINK, _TASK, _baseline, _check_verifications, _git, _lines,
                                          _requirements,
@@ -312,9 +315,9 @@ def review_stage(args) -> None:
 
 def run_named_checks(repo: Path, definition: dict) -> None:
     """Run each requirement's check as the review runs it: in a detached worktree at the candidate, the project's
-    setup before each check, the build of the test file's suffix once, then the review tool's own `run_check`, which
-    runs the declared test command for the suffix and matches each named test to one report case. Records go to a
-    temporary store, never to a review run."""
+    setup once, then up to the review tool's CHECKS checks at the same time, each building its test file's suffix once
+    under one lock and then running the review tool's own `run_check`, which runs only the named tests and matches each
+    to one report case. Records go to a temporary store, never to a review run."""
     commit = definition["candidate"]
     commands = project_commands(repo, commit)
     temp = Path(tempfile.mkdtemp(prefix="review-readiness-"))
@@ -323,8 +326,24 @@ def run_named_checks(repo: Path, definition: dict) -> None:
     store.put("review_definition", definition)
     _git(repo, "worktree", "add", "--quiet", "--detach", str(worktree), commit)
     try:
-        for requirement in definition["requirements"]:
-            report(f"check {requirement['id']}", lambda: one_check(store, requirement, worktree, commit, commands))
+        def setup():
+            run_setup(store, worktree, commands["setup"])
+            return None, f"{len(commands['setup'])} setup commands, run once"
+
+        report("setup", setup)
+        if failures[-1:] != ["setup"]:
+            building = threading.Lock()
+
+            def outcome(requirement):
+                try:
+                    return one_check(store, requirement, worktree, commit, commands, building)
+                except Failure as failure:
+                    return failure
+
+            with ThreadPoolExecutor(CHECKS) as pool:
+                outcomes = list(pool.map(outcome, definition["requirements"]))
+            for requirement, result in zip(definition["requirements"], outcomes):
+                report(f"check {requirement['id']}", lambda result=result: _replay(result))
     finally:
         def teardown():
             if store.list("setup_run"):
@@ -338,15 +357,23 @@ def run_named_checks(repo: Path, definition: dict) -> None:
             print(f"     the temporary worktree stays at {worktree}")
 
 
-def one_check(store: RecordStore, requirement: dict, worktree: Path, commit: str, commands: dict):
-    run_setup(store, worktree, commands["setup"])
+def _replay(result):
+    """A check's result as `report` takes it: the Failure it ended with is raised again."""
+    if isinstance(result, Failure):
+        raise result
+    return result
+
+
+def one_check(store: RecordStore, requirement: dict, worktree: Path, commit: str, commands: dict,
+              building: threading.Lock):
     check = read_check(requirement["verification"])
     suffix = PurePosixPath(check.get("test_file", "")).suffix
     build = None
     if "command" not in check and "build" in commands["tests"].get(suffix, {}):
         build = build_directory(worktree, suffix)
-        if not build.exists():
-            run_build(store, worktree, suffix, commands)
+        with building:
+            if not build.exists():
+                run_build(store, worktree, suffix, commands)
     body = store.get(run_check(store, requirement["id"], worktree, commit=commit, tests=commands["tests"],
                                build=build))
     results = ", ".join(f"{test} {result}" for test, result in body["results"].items())
