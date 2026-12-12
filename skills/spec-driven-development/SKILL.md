@@ -146,7 +146,7 @@ ASSUMPTIONS I'M MAKING:
 
 Don't silently fill in ambiguous requirements. The spec's entire purpose is to surface misunderstandings *before* code gets written — assumptions are the most dangerous form of misunderstanding.
 
-**Write a spec document covering these six core areas:**
+**Write a spec document covering these five core areas:**
 
 1. **Objective** — What are we building and why? Who is the user? What does success look like?
 
@@ -158,26 +158,22 @@ Don't silently fill in ambiguous requirements. The spec's entire purpose is to s
    Dev: npm run dev
    ```
 
-3. **Project Structure** — Where source code lives, where tests go, where docs belong.
+3. **Project Structure** — The files the work creates or changes, each with what the work does there and the requirement that builds it.
    ```
-   src/           → Application source code
-   src/components → React components
-   src/lib        → Shared utilities
-   tests/         → Unit and integration tests
-   e2e/           → End-to-end tests
-   docs/          → Documentation
+   src/lib/search.ts        → the search function        # built here: R1.1
+   tests/search.test.ts     → tests of the search        # built here: R1.1
    ```
 
-4. **Code Style** — One real code snippet showing your style beats three paragraphs describing it. Include naming conventions, formatting rules, and examples of good output.
+4. **Testing Strategy** — What framework, where tests live, coverage expectations, which test levels for which concerns.
 
-5. **Testing Strategy** — What framework, where tests live, coverage expectations, which test levels for which concerns.
-
-6. **Boundaries** — Three-tier system:
+5. **Boundaries** — Three-tier system:
    - **Always do:** Run the tests for the code that changed before commits, follow naming conventions, validate inputs
    - **Ask first:** Database schema changes, adding dependencies, changing CI config
    - **Never do:** Commit secrets, edit vendor directories, remove failing tests without approval
 
-**The spec form.** `parallax check-spec` checks every spec before the human reads it: each requirement is one EARS sentence, each fact has a key and is proven by an investigation run, each command has a probe that gives its required result, and the spec's TLA+ model passes TLC. Two specs pass it and are the examples to copy: `/home/kyleschuetz/parallax/docs/specs/parallax/SPEC-spec-gate.md` and `/home/kyleschuetz/parallax/docs/specs/parallax/SPEC-lifecycle.md`, with `probes.toml`, `probes/` and `models/` beside them. Read both before writing a spec.
+A spec has no Code Style section. A project's style rules are rows of the rule table in its `AGENTS.md`, each with what enforces it. Put a choice that holds for this work only, such as how its logic is kept apart from I/O, under `## Decisions`.
+
+**The spec form.** `parallax check-spec` checks every spec before the human reads it: each requirement is one EARS sentence, each fact has a key and is proven by an investigation run, every other sentence carries its kind in a form that code reads, each command has a probe that gives its required result, and the spec's TLA+ model passes TLC. Two specs pass it and are the examples to copy: `/home/kyleschuetz/parallax/docs/specs/parallax/SPEC-spec-gate.md` and `/home/kyleschuetz/parallax/docs/specs/parallax/SPEC-lifecycle.md`, with `probes.toml`, `probes/` and `models/` beside them. Read both before writing a spec.
 
 **Spec template:**
 
@@ -185,7 +181,7 @@ Don't silently fill in ambiguous requirements. The spec's entire purpose is to s
 # Spec: [Project/Feature Name]
 
 ## Objective
-[What we're building and why. Who uses it. What success looks like.]
+[What we're building and why. Who uses it. What success looks like. Each sentence cites a requirement ID, a fact key or a decision number, such as (R1.1), (FA1) or (decision 2).]
 
 ## Facts
 - **FA1** ([repository]): [One statement about what exists today, proven by that repository's committed files.]
@@ -209,10 +205,10 @@ Run:   [command this spec builds]     # built here: R1.1
 ```
 
 ## Project Structure
-[Directory layout with descriptions]
-
-## Code Style
-[Example snippet + key conventions]
+```
+[path]  → [what the work does there]     # built here: R1.1
+[path]  → [a file described as it exists]  # fact: FA1
+```
 
 ## Testing Strategy
 [Framework, test locations, coverage requirements, test levels]
@@ -223,7 +219,7 @@ Run:   [command this spec builds]     # built here: R1.1
 - Never: [...]
 
 ## Success Criteria
-[How we'll know this is done — specific, testable conditions]
+[How we'll know this is done — specific, testable conditions. Each sentence cites a requirement ID, a fact key or a decision number.]
 
 ## Open Questions
 [Anything unresolved that needs human input]
@@ -234,9 +230,16 @@ Run:   [command this spec builds]     # built here: R1.1
 - Every fact is a list item of `## Facts` in the form `- **<KEY>** (<repository>): <text>`. `<repository>` names the repository whose committed files prove the fact.
 - The project's own name is `[project] name` in its root `pyproject.toml`. A project with a root `Cargo.toml` declares its name with the `name` key of its parallax table, such as `name = "azazel"` under `[workspace.metadata.parallax]`. Any other repository needs an entry in the `repositories` table of the project's parallax table, such as `claim-check = "~/claim-check"` under `[tool.parallax.repositories]`. Its local copy must have no uncommitted changes, and its facts are proven at the commit that copy has checked out.
 - A fact states what exists, never what is absent. `check-spec` fails a fact that holds "not", "no", "nothing", "never", "none", "without", "cannot", "neither", "nor", "lacks", "absent", "missing" or a word ending in "n't". A code span or a double-quoted text is not read. State the mechanism the code has, such as "reads any path with `git show`".
-- The rest of the spec refers to a fact by its key, such as "(FA4)". The investigation run reads the whole spec, and any sentence outside `## Facts` that states a fact without citing a key fails the check. Give it a key, or reword it as a requirement or a design decision.
-- This holds in every section. `## Project Structure` lists the files the work creates or changes, each with what the work does there, and `## Code Style` shows code to be written. A line that describes a file as it exists today is a fact.
+- The rest of the spec refers to a fact by its key, such as "(FA4)".
 - A fact about an outside tool, a document or a measurement needs its evidence committed in the work folder: a run of the installed tool or its source by file and line, a saved primary source with its exact quote, or a measuring command with its output. The fact names the evidence file, because the investigation run proves a fact only from committed files.
+
+**Every sentence carries its kind.** Code, never a model, decides what kind each sentence of a spec is. `check-spec` fails a sentence whose kind it cannot read.
+
+- The choice sections are `## Decisions`, `## Testing Strategy`, `## Boundaries` and `## Open Questions`. They hold the human's choices, made or still open, and their sentences need no citation. A choice that rests on a fact cites its key.
+- Every other sentence of a paragraph or list item, in any section and before the first heading, cites a fact key of the spec, a requirement ID of the spec, or a decision number, such as "(FA1)", "(R1.1)", "R1.1 to R1.4" or "(decision 3)". A sentence that cites none fails. An ID inside a code span or a double-quoted text is not read. A sentence ends at a period, so a label such as "V0." is its own sentence; write "V0:" instead.
+- A requirement, a keyed fact and a Tech Stack entry each hold one paragraph. A second paragraph, a nested list or a code block inside one fails.
+- A code block stands only in `## Commands`, `## Project Structure` and the choice sections. Anywhere else it fails.
+- Each line of a fenced block in `## Project Structure` ends with `# built here: <requirement ID>` for a file the work creates or changes, or `# fact: <fact key>` for a file described as it exists. The mark stays the same before and after the work is built.
 
 **Tech Stack and Commands.** Each `## Tech Stack` list item ends with `: ` and then the fact keys and `probe <name>` entries that back it, separated by commas. Each line of a fenced block in `## Commands` ends with `# probe: <name>` for an outside command, or `# built here: <requirement ID>` for a command this spec builds. Write commands in fenced blocks, never in indented blocks.
 
@@ -315,7 +318,7 @@ For a requirement that limits work, assert how much work the operation actually 
 . ~/.config/uwsm/env.d/40-parallax && uv run --project /home/kyleschuetz/parallax parallax check-spec docs/specs/[work]/SPEC-[name].md --commit HEAD
 ```
 
-The first part sets `TLA2TOOLS`, which names the TLC jar. `check-spec` checks the spec as committed, in this order, and stops after the first check that gives a reason: the requirement and fact forms and the EARS rules, the facts, the probes, the model. For the facts it starts one claim-check investigation run in each repository the facts name, and always one in the project itself, so a run takes from half a minute to several minutes. It prints each reason and exits 1 when the spec fails, and prints nothing and exits 0 when it passes. Fix the spec, commit, and run it again; a result belongs to one commit.
+The first part sets `TLA2TOOLS`, which names the TLC jar. `check-spec` checks the spec as committed, in this order, and stops after the first check that gives a reason: the requirement and fact forms, the EARS rules and the form of every other sentence, the facts, the probes, the model. For the facts it starts one claim-check investigation run in each repository the facts name, so a run takes from half a minute to several minutes. It prints each reason and exits 1 when the spec fails, and prints nothing and exits 0 when it passes. Fix the spec, commit, and run it again; a result belongs to one commit.
 
 Every run saves its result in the commit's git note under `refs/notes/parallax` and pushes the notes to `origin`, a failing result too. Run it only on a spec written in this form.
 
@@ -329,7 +332,7 @@ Only after exit code 0, ask the human to approve the spec at that commit. After 
 
 Quote the words for the shell with `shlex.quote`. `parallax approve` refuses, with exit code 2 and the reason, a spec that has no passing `check-spec` result at that commit. It reruns the spec's probes and proves the facts about other repositories again, then appends the approval to `docs/specs/[work]/approvals.toml` and commits that file alone, so nothing else may be staged. Record the approval of the plan and the task file the same way, with the phase `plan` and both files after `--files`.
 
-**Specs written before this form.** Leave a spec that predates this form as it is. When a change to it is needed, bring the whole spec to this form in that change, with its facts, probes and model, because `parallax approve` refuses a spec without a passing `check-spec` result.
+**Specs written before this form.** Leave a spec that predates this form as it is. When a change to it is needed, bring the whole spec to this form in that change, with its facts, probes and model, because `parallax approve` refuses a spec without a passing `check-spec` result. In that change, move the rules of its Code Style section that hold for the whole project to the rule table of the project's `AGENTS.md`, and the choices of that one work to `## Decisions`.
 
 ### Phase 2: Plan
 
@@ -431,7 +434,7 @@ The spec is a living document, not a one-time artifact:
 - Saying a spec, task, or piece of work is done or ready for review without pasted hook output that ends with `READY`
 - A commit made with `--no-verify`, or a project with no readiness pre-commit hook
 - Asking for approval of a spec that `parallax check-spec` has not passed at that commit, or an approval that `parallax approve` did not record
-- A statement about existing code, a tool or a measurement outside `## Facts` with no fact key
+- A statement about existing code, a tool or a measurement outside `## Facts` with no fact key, or a fact written inside a choice section without its key
 - A named verification test that is parametrized, inside a test class, or skipped
 - Skipping the spec because "it's obvious what to build"
 - One spec whose requirements span several independently testable capabilities
@@ -441,13 +444,13 @@ The spec is a living document, not a one-time artifact:
 
 Before proceeding to implementation, confirm:
 
-- [ ] The spec covers all six core areas
+- [ ] The spec covers all five core areas
 - [ ] The human has reviewed and approved the spec
 - [ ] Success criteria are specific and testable
 - [ ] Every requirement has a stable ID and a `Verification:` line under `## Requirements` that names its tests and one test file in this project, of a type the project has a test command for, or, for a one-time change, one command
 - [ ] The project's pre-commit hook is the link to `scripts/pre-commit`, and the spec and task file were committed through it
 - [ ] Each requirement's text claims only what its check proves, and the approval request listed claim and check per requirement
-- [ ] Every requirement is one EARS sentence, every fact has a key in `## Facts`, every command has a probe, and the spec has its TLA+ model
+- [ ] Every requirement is one EARS sentence, every fact has a key in `## Facts`, every other sentence outside the choice sections cites a key, an ID or a decision number, every Project Structure line has its mark, every command has a probe, and the spec has its TLA+ model
 - [ ] `parallax check-spec` exited 0 at the commit the human approved
 - [ ] Each approval is recorded with `parallax approve`, with the human's words exactly
 - [ ] The Plan and Tasks hook output is pasted and ends with `READY`
