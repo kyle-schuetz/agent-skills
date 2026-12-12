@@ -73,23 +73,23 @@ The commands below run the same checks by hand, plus the named-test runs that a 
 
 | Gate | When | Command, run from the project checkout |
 |---|---|---|
-| Specify | After the spec is committed, before asking for approval | `uv run --project /home/kyleschuetz/evidence-based-review python /home/kyleschuetz/.agents/skills/spec-driven-development/scripts/review-readiness.py spec <spec file>` |
+| Specify | After the spec is committed, before asking for approval | `. ~/.config/uwsm/env.d/40-parallax && uv run --project /home/kyleschuetz/parallax parallax check-spec <spec file> --commit HEAD` (see Spec gate in Phase 1) |
 | Plan and Tasks | After the spec, plan, and task file are committed, from a clean checkout | `uv run --project /home/kyleschuetz/evidence-based-review python /home/kyleschuetz/.agents/skills/spec-driven-development/scripts/review-readiness.py plan --task-file <task file>...` |
 | Implement | After each task's work is committed | `uv run --project /home/kyleschuetz/evidence-based-review python /home/kyleschuetz/.agents/skills/spec-driven-development/scripts/review-readiness.py review task "<task file>#Task <n>" --candidate HEAD --task-file <task file>...` |
 | Handoff to review | Before saying the work is ready for review, with the arguments the review will get | `uv run --project /home/kyleschuetz/evidence-based-review python /home/kyleschuetz/.agents/skills/spec-driven-development/scripts/review-readiness.py review <level> [<target>] --candidate <ref> --task-file <task file>...` |
 
 Add `--worktree <path>` when running from another directory. `review` takes the same arguments as `evidence-based-review review`.
 
-**Expected output:** one `PASS` line per check, then `READY`, exit code 0. Any `FAIL` line ends with `NOT READY` and exit code 1; the lines under it are the review tool's own message.
+**Expected output:** for the readiness script, one `PASS` line per check, then `READY`, exit code 0. Any `FAIL` line ends with `NOT READY` and exit code 1; the lines under it are the review tool's own message. `parallax check-spec` prints nothing and exits 0 when the spec passes, and prints each reason and exits 1 when it fails.
 
 **Rules:**
-- Never ask for approval of a spec, plan, or task file that is not committed. Every approval request includes the hook's full output, which names the commit.
+- Never ask for approval of a spec, plan, or task file that is not committed. Every approval request includes the hook's full output, which names the commit. For a spec, it includes the `parallax check-spec` command, the full commit ID and the exit code.
 - Do not finish a gate, mark a task done, or say anything is ready for review without running its hook and pasting its full output in your message.
-- Only `READY` passes a gate. Fix the document or code and run the hook again. Never edit the review tool or this script to get `READY`.
+- Only `READY` passes a readiness gate, and only exit code 0 from `parallax check-spec` passes the Specify gate. Fix the document or code and run the hook again. Never edit the review tool, parallax or this script to get a pass.
+- Record every approval the human gives with `parallax approve` (see Record the approval in Phase 1). Never write `approvals.toml` by hand.
 - The `review` stage runs the named tests, so it takes as long as the review's checks.
 
 What each stage checks:
-- `spec`: at `HEAD` of a clean checkout, the committed spec parses as review setup parses it, and every `Verification:` line names its tests and one test file the project has a test command for, or one command. It prints the requirement count and IDs.
 - `plan`: at `HEAD` of a clean checkout, every task file and its spec are committed and parse; every phase has tasks; every task lists requirements that exist in the spec, with readable `Verification:` lines; every recorded starting commit is a bare 40-character commit ID in `HEAD`'s history, and the first task's starting commit comes before every other task's starting commit. A task that has not started may have an empty starting commit. Then each task file follows the task template, and the plan named after it exists and follows the plan template, by the commit gate's rules above.
 - `staged`: what the pre-commit hook runs on the commit being made.
 - `review`: the review tool's setup (`scope.review_scope`) with no exceptions, including a starting commit for every task in scope. Then each requirement's check, run by the review tool's own code as the review runs it: in a temporary worktree at the candidate, the project's `setup` commands, the `build` and `test` commands declared for the test file's type in `[tool.evidence-based-review]` (pytest for `.py` when none is declared), or, in a Cargo project, the built-in nextest run for a `.rs` test file, and the report matched to each named test. A named test passes only when it is in the report exactly once and passed; missing, failed, skipped, or matched more than once fails. The project's `teardown` commands run at the end. Then `git grep` at the candidate finds no `parametrize`, `^class Test`, skip, xfail, or read of code or document text (the commit gate's patterns) in any tracked Python test file, and no `#[ignore`, `rstest` or `test_case` attribute or import, or `include_str!` in any tracked `.rs` file. This also catches what a commit made with `--no-verify` let in. Then the checkout is still clean.
@@ -177,23 +177,36 @@ Don't silently fill in ambiguous requirements. The spec's entire purpose is to s
    - **Ask first:** Database schema changes, adding dependencies, changing CI config
    - **Never do:** Commit secrets, edit vendor directories, remove failing tests without approval
 
+**The spec form.** `parallax check-spec` checks every spec before the human reads it: each requirement is one EARS sentence, each fact has a key and is proven by an investigation run, each command has a probe that gives its required result, and the spec's TLA+ model passes TLC. Two specs pass it and are the examples to copy: `/home/kyleschuetz/parallax/docs/specs/parallax/SPEC-spec-gate.md` and `/home/kyleschuetz/parallax/docs/specs/parallax/SPEC-lifecycle.md`, with `probes.toml`, `probes/` and `models/` beside them. Read both before writing a spec.
+
 **Spec template:**
 
-```markdown
+````markdown
 # Spec: [Project/Feature Name]
 
 ## Objective
-[What we're building and why. User stories or acceptance criteria.]
+[What we're building and why. Who uses it. What success looks like.]
+
+## Facts
+- **FA1** ([repository]): [One statement about what exists today, proven by that repository's committed files.]
 
 ## Requirements
-- **R1:** [What must be true. One testable statement.]
-  Verification: [The test in this project that proves it, e.g. `test_name` in `tests/test_file.py`; or, for a one-time change, one command, e.g. command `! git grep -n -w old_name -- src tests`.]
+- **R1.1:** When [trigger], the [system name] shall [response].
+  Verification: `test_name` in `tests/test_file.py`.
+- **R1.2:** If [unwanted condition], then the [system name] shall [response].
+  Verification: `test_other_name` in `tests/test_file.py`.
+
+## Decisions
+[The design choices the human made, numbered. A choice that rests on a fact cites its key, such as (FA1).]
 
 ## Tech Stack
-[Framework, language, key dependencies with versions]
+- [Tool and version]: FA1, probe [probe-name]
 
 ## Commands
-[Build, test, lint, dev — full commands]
+```
+Test:  [full test command]            # probe: [probe-name]
+Run:   [command this spec builds]     # built here: R1.1
+```
 
 ## Project Structure
 [Directory layout with descriptions]
@@ -214,18 +227,52 @@ Don't silently fill in ambiguous requirements. The spec's entire purpose is to s
 
 ## Open Questions
 [Anything unresolved that needs human input]
+````
+
+**Facts.** A fact is a statement about something that already exists and can be checked: existing code, a tool's behavior or version, a document, a measurement. A requirement, a design decision or a plan is not a fact.
+
+- Every fact is a list item of `## Facts` in the form `- **<KEY>** (<repository>): <text>`. `<repository>` names the repository whose committed files prove the fact.
+- The project's own name is `[project] name` in its root `pyproject.toml`. Any other repository needs an entry in the `repositories` table of the project's parallax table, such as `claim-check = "~/claim-check"` under `[tool.parallax.repositories]`. Its local copy must have no uncommitted changes, and its facts are proven at the commit that copy has checked out.
+- A fact states what exists, never what is absent. `check-spec` fails a fact that holds "not", "no", "nothing", "never", "none", "without", "cannot", "neither", "nor", "lacks", "absent", "missing" or a word ending in "n't". State the mechanism the code has, such as "reads any path with `git show`".
+- The rest of the spec refers to a fact by its key, such as "(FA4)". The investigation run reads the whole spec, and any sentence outside `## Facts` that states a fact without citing a key fails the check. Give it a key, or reword it as a requirement or a design decision.
+- A fact about an outside tool, a document or a measurement needs its evidence committed in the work folder: a run of the installed tool or its source by file and line, a saved primary source with its exact quote, or a measuring command with its output. The fact names the evidence file, because the investigation run proves a fact only from committed files.
+
+**Tech Stack and Commands.** Each `## Tech Stack` list item ends with `: ` and then the fact keys and `probe <name>` entries that back it, separated by commas. Each line of a fenced block in `## Commands` ends with `# probe: <name>` for an outside command, or `# built here: <requirement ID>` for a command this spec builds. Write commands in fenced blocks, never in indented blocks.
+
+**Probes.** A probe runs one outside command and checks its result. The probes of every spec in a work folder are the entries of `docs/specs/[work]/probes.toml`:
+
+```toml
+[[probe]]
+name = "uv-runs-pytest"
+command = ["uv", "run", "pytest", "--version"]
+exit = 0
+contains = ["pytest"]
 ```
+
+`command` is a list of words, run without a shell. `exit` is the required exit code. Each `contains` line must be in the command's output. `dir`, when given, is the folder under the work folder where the command runs, and it holds the probe's sample files, such as `probes/[probe-name]/`. `{env:NAME}` in a command word is filled from the environment variable `NAME`. Every probe runs on the committed files, at `check-spec` and again at `parallax approve`.
+
+**Model.** Every spec has one TLA+ model, `docs/specs/[work]/models/<name>.tla` with `<name>.cfg`, where `<name>` is the spec's file name without `SPEC-` and `.md`, with each hyphen replaced by an underscore. The model holds the state the requirements create, every event that changes it, in any order, and the invariants the requirements guarantee. Check it in a scratch copy of the `models` folder with `java -cp "$TLA2TOOLS" tlc2.TLC -noGenerateSpecTE -metadir <scratch> -workers auto <name>.tla`. Before you rely on a passing model, break one rule in the scratch copy and confirm TLC reports a violated invariant.
 
 **Requirements format.** List every requirement under one `## Requirements` heading, with how it is verified. Tasks and reviews refer to requirements by ID.
 
 ```markdown
 ## Requirements
 
-- **R1:** The review level is `task`, `phase`, or `full_work`.
+- **R1.1:** The `review` command shall accept the levels `task`, `phase` and `full_work`.
+  Verification: `test_review_accepts_the_three_levels` in `tests/test_scope.py`.
+- **R1.2:** If the level is not an accepted level, then the `review` command shall stop and name the level.
   Verification: `test_unknown_level_stops` in `tests/test_scope.py`.
 ```
 
 - Requirements are the `- **<ID>:**` items under the `## Requirements` heading. An ID is a letter followed by letters, digits, dots, or hyphens.
+- Each requirement is one EARS sentence that states one behavior, with its own ID and its own `Verification:` line. `check-spec` fails a requirement that breaks any rule below.
+  - The order is: zero or more `While <state>,` or `Where <feature>,` clauses, then at most one `When <trigger>,` or `If <condition>, then` clause, then the system name, `shall`, and the response.
+  - Use When for a call, If ... then for a refusal, an error or a failed result, While for a state during the call, and Where for an optional feature.
+  - A requirement has exactly one "shall" and is one sentence. Several responses are joined by "and", and one test checks them all.
+  - The response is positive. It holds no "not", "no", "nothing" or "never", and no "when", "while" or "if". A condition may hold a negation.
+  - A condition holds no "or" and no list of values. Each alternative is its own requirement with its own test. Define a set of values once, in its own requirement, and refer to it by name in conditions, as R1.1 and R1.2 above do.
+  - A code span or a double-quoted text is never read as a keyword.
+  - A requirement that cannot fit these rules is unclear. Bring it to the human.
 - The spec has exactly one `## Requirements` heading. Every non-blank line under it is either an item line or an indented continuation line of the item above. Introductory prose, notes, and tables go in another section. Any heading, including a `###` subheading, ends the section, so items under it are not read.
 - The text runs to the `Verification:` line, an indented continuation line. The verification runs to the next item or heading. Both must be present.
 - Every requirement is verified inside the project under test. Name tests for lasting behavior, and a command for a one-time change, such as a deletion, a rename or a move.
@@ -261,7 +308,27 @@ Test behavior through the entry point the requirement names. If it describes a n
 
 For a requirement that limits work, assert how much work the operation actually did on a known input. For example, check files read and rows scanned on a stored sample. A query can return the correct rows while scanning every file.
 
-**Specify hook.** Commit the spec; the pre-commit hook checks it. Then run `uv run --project /home/kyleschuetz/evidence-based-review python /home/kyleschuetz/.agents/skills/spec-driven-development/scripts/review-readiness.py spec <spec file>` and paste its output. It must end with `READY`. Only then ask the human to approve the spec, at the commit the output names. After any requested change, commit again and run the hook again before asking again.
+**Spec gate.** Commit the spec together with its `probes.toml`, its probe sample files and its model; the pre-commit hook checks the commit. Push the branch. Then run, from the project checkout, in the background:
+
+```
+. ~/.config/uwsm/env.d/40-parallax && uv run --project /home/kyleschuetz/parallax parallax check-spec docs/specs/[work]/SPEC-[name].md --commit HEAD
+```
+
+The first part sets `TLA2TOOLS`, which names the TLC jar. `check-spec` checks the spec as committed, in this order, and stops after the first check that gives a reason: the requirement and fact forms and the EARS rules, the facts, the probes, the model. For the facts it starts one claim-check investigation run in each repository the facts name, and always one in the project itself, so a run takes minutes. It prints each reason and exits 1 when the spec fails, and prints nothing and exits 0 when it passes. Fix the spec, commit, and run it again; a result belongs to one commit.
+
+Every run saves its result in the commit's git note under `refs/notes/parallax` and pushes the notes to `origin`, a failing result too. Run it only on a spec written in this form.
+
+Only after exit code 0, ask the human to approve the spec at that commit. After any requested change, commit again and run `check-spec` again before asking again.
+
+**Record the approval.** When the human approves the spec, record the approval with his words exactly as he wrote them:
+
+```
+. ~/.config/uwsm/env.d/40-parallax && uv run --project /home/kyleschuetz/parallax parallax approve spec --files docs/specs/[work]/SPEC-[name].md --commit <approved commit> --words "<the human's words>"
+```
+
+Quote the words for the shell with `shlex.quote`. `parallax approve` refuses, with exit code 2 and the reason, a spec that has no passing `check-spec` result at that commit. It reruns the spec's probes and proves the facts about other repositories again, then appends the approval to `docs/specs/[work]/approvals.toml` and commits that file alone, so nothing else may be staged. Record the approval of the plan and the task file the same way, with the phase `plan` and both files after `--files`.
+
+**Specs written before this form.** Leave a spec that predates this form as it is. When a change to it is needed, bring the whole spec to this form in that change, with its facts, probes and model, because `parallax approve` refuses a spec without a passing `check-spec` result.
 
 ### Phase 2: Plan
 
@@ -314,7 +381,7 @@ Break the plan into discrete, implementable tasks:
 
 The task file rules are in `planning-and-task-breakdown` (Step 4). The one that fails most often: `**Starting commit:**` is the bare 40-character ID, with no backticks or other text.
 
-**Plan and Tasks hook.** Commit the spec, plan, and task file. From a clean checkout, run `uv run --project /home/kyleschuetz/evidence-based-review python /home/kyleschuetz/.agents/skills/spec-driven-development/scripts/review-readiness.py plan --task-file <task file>...` and paste its output. It must end with `READY` before you ask the human to approve the tasks, at the commit the output names. After any requested change, commit again and run the hook again before asking again.
+**Plan and Tasks hook.** Commit the spec, plan, and task file. From a clean checkout, run `uv run --project /home/kyleschuetz/evidence-based-review python /home/kyleschuetz/.agents/skills/spec-driven-development/scripts/review-readiness.py plan --task-file <task file>...` and paste its output. It must end with `READY` before you ask the human to approve the tasks, at the commit the output names. After any requested change, commit again and run the hook again before asking again. When the human approves, record it with `parallax approve plan` (see Record the approval in Phase 1).
 
 ### Phase 4: Implement
 
@@ -334,6 +401,7 @@ The spec is a living document, not a one-time artifact:
 
 - **Update when decisions change** — If you discover the data model needs to change, update the spec first, then implement.
 - **Update when scope changes** — Features added or cut should be reflected in the spec.
+- **Check and approve every change** — A change to an approved spec is committed, passes `parallax check-spec` at the new commit, and is approved and recorded again.
 - **Commit the spec** — The spec belongs in version control alongside the code.
 - **Reference the spec in PRs** — Link back to the spec section that each PR implements.
 
@@ -359,6 +427,8 @@ The spec is a living document, not a one-time artifact:
 - Making architectural decisions without documenting them
 - Saying a spec, task, or piece of work is done or ready for review without pasted hook output that ends with `READY`
 - A commit made with `--no-verify`, or a project with no readiness pre-commit hook
+- Asking for approval of a spec that `parallax check-spec` has not passed at that commit, or an approval that `parallax approve` did not record
+- A statement about existing code, a tool or a measurement outside `## Facts` with no fact key
 - A named verification test that is parametrized, inside a test class, or skipped
 - Skipping the spec because "it's obvious what to build"
 - One spec whose requirements span several independently testable capabilities
@@ -374,7 +444,9 @@ Before proceeding to implementation, confirm:
 - [ ] Every requirement has a stable ID and a `Verification:` line under `## Requirements` that names its tests and one test file in this project, of a type the project has a test command for, or, for a one-time change, one command
 - [ ] The project's pre-commit hook is the link to `scripts/pre-commit`, and the spec and task file were committed through it
 - [ ] Each requirement's text claims only what its check proves, and the approval request listed claim and check per requirement
-- [ ] The Specify hook output is pasted and ends with `READY`
+- [ ] Every requirement is one EARS sentence, every fact has a key in `## Facts`, every command has a probe, and the spec has its TLA+ model
+- [ ] `parallax check-spec` exited 0 at the commit the human approved
+- [ ] Each approval is recorded with `parallax approve`, with the human's words exactly
 - [ ] The Plan and Tasks hook output is pasted and ends with `READY`
 - [ ] Boundaries (Always/Ask First/Never) are defined
 - [ ] The spec is saved to a file in the repository
